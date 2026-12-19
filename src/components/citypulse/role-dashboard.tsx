@@ -1,28 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Activity, ArrowRight, ClipboardCheck, ClipboardList, Clock3, MapPin, ShieldCheck, ShieldAlert, Users, Wrench, Building2, ChartNoAxesCombined, CircleCheck, AlertTriangle } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { AlertTriangle, ArrowRight, CircleCheck, ClipboardList, ShieldAlert, Inbox } from 'lucide-react';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { supabase } from '@/lib/supabase';
 import {
   buildDepartmentSlaComparison,
   evaluateIssueSla,
   formatSlaTiming,
   issueToSlaRecord,
-  summary,
   summarizeSla,
   type Issue,
 } from '@/lib/citypulse/model';
 import { useCity } from './store';
-import { PageHeading, ReportButton, IssuesTable, IssueDetail, SeverityBadge } from './shared';
+import { IssueDetail, SeverityBadge } from './shared';
 
 type AssignmentRow = { id: string; issue_id: string; status: string; instructions: string | null; due_at: string | null; created_at: string };
-
-function Metric({ label, value, hint, icon: Icon }: { label: string; value: number | string; hint: string; icon: typeof Activity }) {
-  return <div className="stat-card"><div className="stat-top"><span>{label}</span><span className="stat-icon tone-blue"><Icon className="size-4" /></span></div><div className="stat-number">{value}</div><div className="stat-foot"><span>{hint}</span></div></div>;
-}
-function QuickLink({ to, title, detail, icon: Icon }: { to: string; title: string; detail: string; icon: typeof Activity }) {
-  return <Link to={to as never} className="panel flex items-center gap-3 p-4 hover:border-primary/40"><span className="stat-icon tone-cyan"><Icon className="size-4" /></span><span className="min-w-0 flex-1"><strong className="block text-sm">{title}</strong><small className="text-muted-foreground">{detail}</small></span><ArrowRight className="size-4 text-muted-foreground" /></Link>;
-}
 
 function SlaEscalationPanel({
   title,
@@ -70,15 +62,15 @@ function SlaEscalationPanel({
       </div>
       <div className="p-4 space-y-4">
         <div className="cp-sla-strip mb-0">
-          <div className="cp-sla-kpi"><span>Overdue</span><strong className="text-red-700">{slaSummary.overdue}</strong><small>Past due_at</small></div>
-          <div className="cp-sla-kpi"><span>Due soon (48h)</span><strong className="text-amber-700">{slaSummary.dueSoon}</strong><small>Within 48 hours</small></div>
-          <div className="cp-sla-kpi"><span>On track</span><strong className="text-emerald-700">{slaSummary.onTrack}</strong><small>Beyond 48h</small></div>
-          <div className="cp-sla-kpi"><span>No deadline</span><strong className="text-slate-600">{slaSummary.noDeadline}</strong><small>due_at is null</small></div>
+          <div className="cp-sla-kpi"><span>Overdue</span><strong className="cp-text-danger">{slaSummary.overdue}</strong><small>Past due_at</small></div>
+          <div className="cp-sla-kpi"><span>Due soon (48h)</span><strong className="cp-text-warning">{slaSummary.dueSoon}</strong><small>Within 48 hours</small></div>
+          <div className="cp-sla-kpi"><span>On track</span><strong className="cp-text-success">{slaSummary.onTrack}</strong><small>Beyond 48h</small></div>
+          <div className="cp-sla-kpi"><span>No deadline</span><strong className="cp-text-muted">{slaSummary.noDeadline}</strong><small>due_at is null</small></div>
         </div>
 
         {escalatedIssues.length > 0 ? (
           <div className="space-y-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-red-800">
+            <div className="flex items-center gap-2 text-xs font-semibold cp-text-danger">
               <ShieldAlert className="size-4" />
               Escalated work orders ({escalatedIssues.length}) — advisory alert only
             </div>
@@ -100,7 +92,7 @@ function SlaEscalationPanel({
                     </div>
                     <div className="text-sm font-medium truncate mt-0.5">{issue.title}</div>
                     <div className="text-xs text-muted-foreground truncate">
-                      {issue.department || 'Unassigned'} · {issue.assignee || 'Unassigned worker'}
+                      {issue.department || 'Unassigned'} · {issue.assignee || 'Department-managed'}
                     </div>
                   </div>
                   <span className="text-xs text-muted-foreground shrink-0">
@@ -132,9 +124,9 @@ function SlaEscalationPanel({
                   <tr key={row.department}>
                     <td className="font-medium">{row.department}</td>
                     <td>{row.active}</td>
-                    <td className={row.overdue > 0 ? 'text-red-700 font-semibold' : ''}>{row.overdue}</td>
-                    <td className={row.dueSoon > 0 ? 'text-amber-700 font-semibold' : ''}>{row.dueSoon}</td>
-                    <td className="text-emerald-700">{row.onTrack}</td>
+                    <td className={row.overdue > 0 ? 'cp-text-danger font-semibold' : ''}>{row.overdue}</td>
+                    <td className={row.dueSoon > 0 ? 'cp-text-warning font-semibold' : ''}>{row.dueSoon}</td>
+                    <td className="cp-text-success">{row.onTrack}</td>
                     <td>{row.complianceRate === null ? '—' : `${row.complianceRate}%`}</td>
                   </tr>
                 ))}
@@ -147,20 +139,222 @@ function SlaEscalationPanel({
   );
 }
 
+const DONE = ['Resolved', 'Verified Complete'];
+const ACTIVE = ['Assigned', 'In Progress'];
+const DAY = 86400000;
+
+function useCountUp(target: number, ms = 900) {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setV(target); return; }
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = (t: number) => {
+      const p = Math.min(1, (t - t0) / ms);
+      setV(Math.round(target * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [target, ms]);
+  return v;
+}
+
+function useReady() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setReady(true), 120); return () => window.clearTimeout(t); }, []);
+  return ready;
+}
+
+function monthlyBuckets(rows: Issue[]) {
+  const stamps = rows.map(x => Date.parse(x.createdAt)).filter(n => !Number.isNaN(n));
+  const anchor = stamps.length ? new Date(Math.max(...stamps)) : new Date();
+  return Array.from({ length: 6 }, (_, idx) => {
+    const d = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + idx - 5, 1));
+    const inMonth = rows.filter(x => {
+      const t = new Date(x.createdAt);
+      return !Number.isNaN(t.getTime()) && t.getUTCFullYear() === d.getUTCFullYear() && t.getUTCMonth() === d.getUTCMonth();
+    });
+    return {
+      month: d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }),
+      Reported: inMonth.length,
+      Resolved: inMonth.filter(x => DONE.includes(x.status)).length,
+    };
+  });
+}
+
+function shortPlace(location: string) {
+  return (location || 'Sahiwal').split(',')[0].trim();
+}
+
+function Dashboard({ role, scope, trendRows, allIssues, query, onSelect }: {
+  role: string; scope: Issue[]; trendRows: Issue[]; allIssues: Issue[]; query: string; onSelect: (i: Issue) => void;
+}) {
+  const ready = useReady();
+  const now = Date.now();
+  const match = (rows: Issue[]) => rows.filter(i => `${i.title} ${i.location} ${i.id}`.toLowerCase().includes(query.toLowerCase()));
+
+  const total = scope.length;
+  const resolved = scope.filter(i => DONE.includes(i.status)).length;
+  const inProgress = scope.filter(i => ACTIVE.includes(i.status)).length;
+  const rate = total ? Math.round((resolved / total) * 100) : 0;
+
+  const week = scope.filter(i => now - Date.parse(i.createdAt) < 7 * DAY).length;
+  const prev = scope.filter(i => { const a = now - Date.parse(i.createdAt); return a >= 7 * DAY && a < 14 * DAY; }).length;
+  const change = prev ? Math.round(((week - prev) / prev) * 100) : week ? 100 : 0;
+  const bars = Array.from({ length: 7 }, (_, i) => scope.filter(x => Math.floor((now - Date.parse(x.createdAt)) / DAY) === 6 - i).length);
+  const barMax = Math.max(1, ...bars);
+
+  const sla = useMemo(() => summarizeSla(scope.map(i => issueToSlaRecord(i)).filter((r): r is NonNullable<typeof r> => r !== null)), [scope]);
+  const slaPct = sla.activeTotal ? Math.round(((sla.activeTotal - sla.overdue) / sla.activeTotal) * 100) : 100;
+
+  const totalN = useCountUp(total);
+  const rateN = useCountUp(rate);
+  const slaN = useCountUp(slaPct);
+
+  const trend = useMemo(() => monthlyBuckets(trendRows), [trendRows]);
+
+  const dispatches = useMemo(
+    () => match(scope)
+      .filter(i => !DONE.includes(i.status))
+      .map(issue => ({ issue, ev: evaluateIssueSla(issue) }))
+      .sort((a, b) => (a.ev?.hoursRemaining ?? 1e9) - (b.ev?.hoursRemaining ?? 1e9))
+      .slice(0, 3),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scope, query]
+  );
+  const activityBase = scope.length ? scope : allIssues;
+  const activity = useMemo(
+    () => [...match(activityBase)].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, 4),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activityBase, query]
+  );
+  const departments = useMemo(() => {
+    const map = new Map<string, number>();
+    allIssues.forEach(i => { const k = i.department || 'Unassigned'; map.set(k, (map.get(k) ?? 0) + 1); });
+    return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  }, [allIssues]);
+
+  const label = role === 'Citizen' ? 'My Reports' : role === 'City Administrator' ? 'All Reports' : role === 'Department Administrator' ? 'Department' : 'Assigned';
+  const circ = 2 * Math.PI * 34;
+  const seeAll = ['City Administrator', 'Department Administrator'].includes(role) ? '/analytics' : '/issues';
+
+  return (
+    <div className="rd-grid">
+      <section className="rd-card rd-k1" data-tilt-3d>
+        <div className="rd-card-head"><h2>{label}</h2></div>
+        <div className="rd-k1-body">
+          <div>
+            <div className="rd-big">{totalN}</div>
+            <span className="rd-chip">{change >= 0 ? '+' : ''}{change}% this week</span>
+          </div>
+          <div className="rd-bars" aria-hidden="true">
+            {bars.map((n, i) => (
+              <i key={i} className={i % 2 ? 'gold' : ''} style={{ height: `${ready ? Math.max(14, (n / barMax) * 100) : 0}%`, transitionDelay: `${i * 70}ms` }} />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="rd-card rd-k2" data-tilt-3d>
+        <div className="rd-card-head"><h2>Resolution Rate</h2></div>
+        <div className="rd-k2-body">
+          <div>
+            <div className="rd-big">{rateN}%</div>
+            <small className="rd-sub">{inProgress} in progress · {resolved} resolved</small>
+          </div>
+          <svg className="rd-donut" viewBox="0 0 84 84" aria-hidden="true">
+            <defs>
+              <linearGradient id="rdDonut" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#2F7D62" /><stop offset="100%" stopColor="#C79A4A" /></linearGradient>
+            </defs>
+            <circle cx="42" cy="42" r="34" className="rd-donut-bg" />
+            <circle cx="42" cy="42" r="34" className="rd-donut-fg" strokeDasharray={`${ready ? (circ * rate) / 100 : 0} ${circ}`} />
+          </svg>
+        </div>
+      </section>
+
+      <section className="rd-card rd-k3" data-tilt-3d>
+        <div className="rd-card-head"><h2>SLA Compliance</h2></div>
+        <div className="rd-k3-body">
+          <div className="rd-big">{slaN}%</div>
+          <span className={`rd-chip ${sla.overdue ? 'warn' : ''}`}>{sla.overdue ? `${sla.overdue} overdue` : 'On time'}</span>
+        </div>
+        <div className="rd-track"><i style={{ width: ready ? `${slaPct}%` : '0%' }} /></div>
+      </section>
+
+      <section className="rd-card rd-trend">
+        <div className="rd-card-head">
+          <h2>Issue Trends</h2>
+          <div className="rd-legend"><span><i className="g" />Reported</span><span><i className="y" />Resolved</span></div>
+        </div>
+        <div className="rd-chart">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={trend} margin={{ top: 14, right: 12, left: -22, bottom: 0 }}>
+              <defs>
+                <linearGradient id="rdG" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2F7D62" stopOpacity={0.35} /><stop offset="100%" stopColor="#2F7D62" stopOpacity={0.02} /></linearGradient>
+                <linearGradient id="rdY" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#C79A4A" stopOpacity={0.35} /><stop offset="100%" stopColor="#C79A4A" stopOpacity={0.02} /></linearGradient>
+              </defs>
+              <CartesianGrid stroke="rgba(31,90,69,.12)" strokeDasharray="3 5" vertical={false} />
+              <XAxis dataKey="month" axisLine={false} tickLine={false} tick={{ fill: '#5E7F72', fontSize: 12 }} dy={8} />
+              <YAxis axisLine={false} tickLine={false} tick={{ fill: '#5E7F72', fontSize: 12 }} allowDecimals={false} />
+              <Tooltip contentStyle={{ background: 'rgba(255,255,255,.96)', border: '1px solid rgba(31,90,69,.15)', borderRadius: 12, fontSize: 12, color: '#173A2F' }} />
+              <Area type="monotone" dataKey="Reported" stroke="#2F7D62" strokeWidth={2.6} fill="url(#rdG)" activeDot={{ r: 5 }} animationDuration={1400} />
+              <Area type="monotone" dataKey="Resolved" stroke="#C79A4A" strokeWidth={2.6} fill="url(#rdY)" activeDot={{ r: 5 }} animationDuration={1700} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
+
+      <section className="rd-card rd-dispatch">
+        <div className="rd-card-head"><h2>Active Dispatches</h2></div>
+        {dispatches.length ? dispatches.map(({ issue, ev }, i) => (
+          <button key={issue.id} type="button" className="rd-row" style={{ animationDelay: `${i * 90}ms` }} onClick={() => onSelect(issue)}>
+            <span className="rd-row-main">
+              <strong>{issue.id} · {shortPlace(issue.location)}</strong>
+              <small>{issue.category}{ev && ev.state !== 'no_deadline' && ev.state !== 'completed' ? ` · ${formatSlaTiming(ev, issue.dueAt)}` : ''}</small>
+            </span>
+            <span className={`rd-pill sev-${issue.severity.toLowerCase()}`}>{issue.severity}</span>
+          </button>
+        )) : <div className="rd-empty"><Inbox className="size-5" /></div>}
+        <Link to="/issues" className="rd-link">View all</Link>
+      </section>
+
+      <section className="rd-card rd-activity">
+        <div className="rd-card-head"><h2>Recent Activity</h2></div>
+        {activity.length ? activity.map((issue, i) => (
+          <button key={issue.id} type="button" className="rd-row" style={{ animationDelay: `${i * 90}ms` }} onClick={() => onSelect(issue)}>
+            <span className={`rd-ico ${DONE.includes(issue.status) ? 'done' : ''}`}>{DONE.includes(issue.status) ? <CircleCheck className="size-4" /> : <ClipboardList className="size-4" />}</span>
+            <span className="rd-row-main"><strong>{issue.id} · {issue.status}</strong><small>{issue.title}</small></span>
+            <time>{new Date(issue.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</time>
+          </button>
+        )) : <div className="rd-empty"><Inbox className="size-5" /></div>}
+      </section>
+
+      <section className="rd-card rd-depts">
+        <div className="rd-card-head"><h2>Departments</h2><Link to={seeAll as never} className="rd-see">See all</Link></div>
+        {departments.length ? departments.map(([name, count], i) => (
+          <div key={name} className="rd-row static" style={{ animationDelay: `${i * 90}ms` }}>
+            <span className={`rd-av a${i}`}>{name.slice(0, 2).toUpperCase()}</span>
+            <span className="rd-row-main"><strong>{name}</strong><small>{count} reports</small></span>
+          </div>
+        )) : <div className="rd-empty"><Inbox className="size-5" /></div>}
+      </section>
+    </div>
+  );
+}
+
 export function RoleDashboard() {
   const { role, issues, profile, profileError, user, search } = useCity();
   const [selected, setSelected] = useState<Issue>();
   const [assignments, setAssignments] = useState<AssignmentRow[]>([]);
   const [departmentName, setDepartmentName] = useState('');
-  const [auditCount, setAuditCount] = useState<number | null>(null);
-  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     let active = true;
     async function loadRoleData() {
       if (!supabase || !user) return;
-      setLoading(true); setLoadError('');
+      setLoadError('');
       try {
         if (profile?.department_id) {
           const { data, error } = await supabase.from('departments').select('name').eq('id', profile.department_id).maybeSingle();
@@ -172,15 +366,10 @@ export function RoleDashboard() {
           if (error) throw error;
           if (active) setAssignments((data ?? []) as AssignmentRow[]);
         }
-        if (role === 'City Administrator') {
-          const { count, error } = await supabase.from('audit_logs').select('id', { count: 'exact', head: true });
-          if (error) throw error;
-          if (active) setAuditCount(count ?? 0);
-        }
       } catch (error) {
         console.error('Role dashboard data could not be loaded', error);
-        if (active) setLoadError(error instanceof Error ? error.message : 'Some workspace data could not be loaded.');
-      } finally { if (active) setLoading(false); }
+        if (active) setLoadError(error instanceof Error ? error.message : 'Some data could not be loaded.');
+      }
     }
     void loadRoleData();
     const channel = supabase && user
@@ -200,76 +389,37 @@ export function RoleDashboard() {
     const ids = new Set(assignments.map(a => a.issue_id));
     return issues.filter(i => i.dbId && ids.has(i.dbId));
   }, [issues, assignments]);
-  const filtered = (rows: Issue[]) => rows.filter(i => `${i.title} ${i.location} ${i.id}`.toLowerCase().includes(search.toLowerCase()));
 
-  // Never silently fall back to a Citizen dashboard when a staff profile fails to load.
   const validDbRoles = ['citizen', 'field_inspector', 'maintenance_worker', 'department_admin', 'city_admin'];
   if (!profile || !validDbRoles.includes(profile.role)) {
-    return <div className="space-y-4">
-      <PageHeading title="Workspace access could not be identified" description="CityPulse could not confirm the role assigned to this signed-in account." />
-      <section className="panel p-5">
-        <div className="flex items-start gap-3">
-          <AlertTriangle className="mt-1 size-5 text-amber-600" />
-          <div className="space-y-2">
-            <h2 className="font-semibold">Role profile unavailable</h2>
-            <p className="text-sm text-muted-foreground">{profileError || 'The profile record is missing or contains an unsupported role. The app will not display a misleading Citizen dashboard.'}</p>
-            <p className="text-sm text-muted-foreground">Signed-in account: {user?.email || 'Unknown'}</p>
-            <p className="text-sm text-muted-foreground">Expected database roles: citizen, field_inspector, maintenance_worker, department_admin, city_admin.</p>
-          </div>
+    return (
+      <section className="rd-card rd-error">
+        <AlertTriangle className="size-5" />
+        <div>
+          <h2>Role profile unavailable</h2>
+          <p>{profileError || 'The profile record is missing or has an unsupported role.'}</p>
+          <small>{user?.email || ''}</small>
         </div>
       </section>
-    </div>;
+    );
   }
 
-  if (role === 'Citizen') {
-    const s = summary(ownIssues);
-    return <><PageHeading title="My civic dashboard" description="Report local problems and follow every update to your submissions."><ReportButton /></PageHeading>
-      <div className="stats-grid"><Metric label="My reports" value={s.total} hint="Reports submitted by your account" icon={ClipboardList}/><Metric label="Under review" value={ownIssues.filter(i => ['Reported','Under Review','Verified'].includes(i.status)).length} hint="Awaiting the next workflow step" icon={Clock3}/><Metric label="In progress" value={ownIssues.filter(i => ['Assigned','In Progress'].includes(i.status)).length} hint="Currently being addressed" icon={Wrench}/><Metric label="Completed" value={s.resolved} hint="Resolved or verified complete" icon={CircleCheck}/></div>
-      <div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><h2>My recent reports</h2><p>Only reports submitted by your signed-in account</p></div><Button variant="outline" size="sm" asChild><Link to="/issues">All my reports</Link></Button></div><IssuesTable issues={filtered(ownIssues).slice(0,6)} onSelect={setSelected}/></section><section className="panel"><div className="panel-heading"><div><h2>What you can do</h2><p>Citizen services</p></div></div><div className="grid gap-3"><QuickLink to="/report" title="Submit a civic report" detail="Share a road, waste, lighting or water issue" icon={MapPin}/><QuickLink to="/map" title="Explore the city map" detail="See mapped reports visible to your account" icon={Activity}/><QuickLink to="/assistant" title="CityPulse assistant" detail="Get guidance about using the prototype" icon={ShieldCheck}/></div></section></div><IssueDetail issue={selected} onClose={()=>setSelected(undefined)}/></>;
-  }
+  const scope = role === 'Citizen' ? ownIssues
+    : role === 'Department Administrator' ? departmentIssues
+    : role === 'Field Inspector' || role === 'Maintenance Worker' ? assignedIssues
+    : issues;
+  const trendRows = role === 'Citizen' ? issues : scope;
 
-  if (role === 'Field Inspector' || role === 'Maintenance Worker') {
-    const inspector = role === 'Field Inspector';
-    const rows = filtered(assignedIssues);
-    const open = rows.filter(i => !['Resolved','Verified Complete'].includes(i.status));
-    return <><PageHeading title={inspector ? 'Inspection workspace' : 'My maintenance workspace'} description={inspector ? 'Review the work orders assigned to your inspector account.' : 'Track and update the work orders assigned to your worker account.'}><Button variant="outline" asChild><Link to={inspector ? '/issues' : '/maintenance'}>{inspector ? 'Browse accessible reports' : 'Open maintenance board'}<ArrowRight/></Link></Button></PageHeading>
-      <div className="stats-grid"><Metric label="Assigned work orders" value={assignments.length} hint="Assignments linked to your account" icon={ClipboardList}/><Metric label="Active" value={open.length} hint="Assigned issues not yet completed" icon={Clock3}/><Metric label="In progress" value={rows.filter(i=>i.status==='In Progress').length} hint="Currently in progress" icon={Wrench}/><Metric label="Completed" value={rows.filter(i=>['Resolved','Verified Complete'].includes(i.status)).length} hint="Completed assigned issues" icon={CircleCheck}/></div>
-      {loadError && <div className="info-note"><AlertTriangle className="size-4"/>{loadError}</div>}
-      {!inspector && (
-        <SlaEscalationPanel
-          title="My work-order SLA status"
-          subtitle="Deadlines for active work orders assigned directly to your account"
-          scopedIssues={assignedIssues}
-          onSelect={setSelected}
-        />
+  return (
+    <>
+      {loadError && <div className="rd-card rd-error"><AlertTriangle className="size-5" /><p>{loadError}</p></div>}
+      <Dashboard role={role} scope={scope} trendRows={trendRows} allIssues={issues} query={search} onSelect={setSelected} />
+      {(role === 'Maintenance Worker' || role === 'Department Administrator' || role === 'City Administrator') && (
+        <div className="rd-extra">
+          <SlaEscalationPanel title="SLA & Escalations" subtitle="" scopedIssues={scope} onSelect={setSelected} showDepartmentComparison={role === 'City Administrator'} />
+        </div>
       )}
-      <section className="panel"><div className="panel-heading"><div><h2>{inspector ? 'My inspection queue' : 'My assigned work orders'}</h2><p>Loaded from the Supabase assignments table and matched to accessible issue records</p></div><span className="activity-live">{loading ? 'SYNCING' : 'LIVE DATA'}</span></div>{rows.length ? <IssuesTable issues={rows} onSelect={setSelected}/> : <div className="empty-state"><ClipboardCheck/><h2>No assignments yet</h2><p>{loading ? 'Checking assignments for your account…' : 'No work orders have been assigned to this account yet. Ask the department administrator to assign an issue to your user.'}</p></div>}</section>
-      <div className="grid gap-3 md:grid-cols-2"><QuickLink to="/map" title="Open inspection map" detail="Review locations of accessible reports" icon={MapPin}/><QuickLink to={inspector ? "/issues" : "/maintenance"} title={inspector ? "Accessible issue register" : "Workflow board"} detail={inspector ? "Review reports available for inspection" : "View the maintenance workflow"} icon={Wrench}/></div><IssueDetail issue={selected} onClose={()=>setSelected(undefined)}/></>;
-  }
-
-  if (role === 'Department Administrator') {
-    const s = summary(departmentIssues);
-    return <><PageHeading title="Department operations" description={`Monitor reports routed to ${departmentName || 'your assigned department'}.`}><Button variant="outline" asChild><Link to="/maintenance">Manage maintenance queue<ArrowRight/></Link></Button></PageHeading>
-      <div className="stats-grid"><Metric label="Department reports" value={s.total} hint="Reports assigned to this department" icon={Building2}/><Metric label="Awaiting action" value={departmentIssues.filter(i=>['Reported','Under Review','Verified'].includes(i.status)).length} hint="Needs review or assignment" icon={Clock3}/><Metric label="Active work" value={departmentIssues.filter(i=>['Assigned','In Progress'].includes(i.status)).length} hint="Assigned or being repaired" icon={Wrench}/><Metric label="Completed" value={s.resolved} hint="Resolved reports" icon={CircleCheck}/></div>
-      <SlaEscalationPanel
-        title="Department SLA & escalation monitor"
-        subtitle={`Active work-order deadlines strictly scoped to ${departmentName || 'your department'}`}
-        scopedIssues={departmentIssues}
-        onSelect={setSelected}
-      />
-      <div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><h2>Department issue queue</h2><p>Filtered using your profile's assigned department</p></div><span className="activity-live">{departmentName || 'DEPARTMENT NOT SET'}</span></div><IssuesTable issues={filtered(departmentIssues).slice(0,10)} onSelect={setSelected}/></section><section className="panel"><div className="panel-heading"><div><h2>Operational shortcuts</h2><p>Department tools</p></div></div><div className="grid gap-3"><QuickLink to="/maintenance" title="Work allocation board" detail="Review verified and active maintenance" icon={Wrench}/><QuickLink to="/analytics" title="Department analytics" detail="Review trends in accessible records" icon={ChartNoAxesCombined}/><QuickLink to="/map" title="Department map" detail="Locate department issue reports" icon={MapPin}/></div></section></div>{!departmentName && <div className="info-note"><AlertTriangle className="size-4"/>Your profile has no department assigned. Ask the City Administrator to configure it.</div>}<IssueDetail issue={selected} onClose={()=>setSelected(undefined)}/></>;
-  }
-
-  const s = summary(issues);
-  return <><PageHeading title="City administration" description="Citywide operational visibility for the Sahiwal prototype."><Button variant="outline" asChild><Link to="/analytics">Open city analytics<ChartNoAxesCombined/></Link></Button></PageHeading>
-    <div className="stats-grid"><Metric label="Citywide reports" value={s.total} hint="All reports visible under current RLS policies" icon={ClipboardList}/><Metric label="Verified reports" value={s.verified} hint="Passed the recorded verification stage" icon={ShieldCheck}/><Metric label="Active maintenance" value={issues.filter(i=>['Assigned','In Progress'].includes(i.status)).length} hint="Assigned or being repaired" icon={Wrench}/><Metric label="Audit events" value={auditCount ?? '—'} hint="Rows visible in the audit log" icon={Activity}/></div>
-    {loadError && <div className="info-note"><AlertTriangle className="size-4"/>{loadError}</div>}
-    <SlaEscalationPanel
-      title="Citywide SLA & work-order escalation"
-      subtitle="Read-only deadline monitoring across all municipal departments"
-      scopedIssues={issues}
-      onSelect={setSelected}
-      showDepartmentComparison
-    />
-    <div className="dashboard-grid"><section className="panel"><div className="panel-heading"><div><h2>Citywide issue register</h2><p>Live issue records returned by Supabase RLS</p></div><span className="activity-live">CITYWIDE</span></div><IssuesTable issues={filtered(issues).slice(0,10)} onSelect={setSelected}/></section><section className="panel"><div className="panel-heading"><div><h2>Administration tools</h2><p>Operational oversight</p></div></div><div className="grid gap-3"><QuickLink to="/analytics" title="City analytics" detail="Review citywide categories and trends" icon={ChartNoAxesCombined}/><QuickLink to="/maintenance" title="All maintenance queues" detail="Review work across departments" icon={Wrench}/><QuickLink to="/settings" title="Workspace configuration" detail="Review account and environment settings" icon={Users}/></div></section></div><IssueDetail issue={selected} onClose={()=>setSelected(undefined)}/></>;
+      <IssueDetail issue={selected} onClose={() => setSelected(undefined)} />
+    </>
+  );
 }

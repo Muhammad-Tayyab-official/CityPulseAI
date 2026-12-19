@@ -300,10 +300,10 @@ export function AnalyticsPage() {
                   <td>{row.total}</td>
                   <td>{row.verified}</td>
                   <td>{row.active}</td>
-                  <td className="text-emerald-700 font-medium">{row.resolved}</td>
+                  <td className="cp-text-success font-medium">{row.resolved}</td>
                   <td>{row.resolutionRatePct}%</td>
-                  <td className={row.overdueSla > 0 ? 'text-red-700 font-semibold' : ''}>{row.overdueSla}</td>
-                  <td className={row.dueSoonSla > 0 ? 'text-amber-700 font-semibold' : ''}>{row.dueSoonSla}</td>
+                  <td className={row.overdueSla > 0 ? 'cp-text-danger font-semibold' : ''}>{row.overdueSla}</td>
+                  <td className={row.dueSoonSla > 0 ? 'cp-text-warning font-semibold' : ''}>{row.dueSoonSla}</td>
                   <td>{row.slaCompliancePct === null ? '—' : `${row.slaCompliancePct}%`}</td>
                 </tr>
               ))}

@@ -1,14 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import { statuses, nextStatus, advanceIssue, canAdvancePreview, seedIssues, summary, evaluateAssignmentSla, summarizeSla, buildDepartmentSlaComparison, buildSlaAlertNotifications, filterIssuesByTimeframe, buildExecutiveIntelligence, buildDepartmentScorecard, getRoleAssistantSuggestions, buildLocalCivicAssistantReply, haversineDistanceMeters, buildSpatialHotspots, computeGeographicCoverage, buildIssuesCsvExport, buildCivicAuditJsonBundle, buildExecutiveBriefHtml, getRolePermissionMatrix, type Issue, type SlaAssignmentRecord } from '@/lib/citypulse/model';
+import { statuses, nextStatus, advanceIssue, canAdvancePreview, stageOwnerFor, seedIssues, summary, evaluateAssignmentSla, summarizeSla, buildDepartmentSlaComparison, buildSlaAlertNotifications, filterIssuesByTimeframe, buildExecutiveIntelligence, buildDepartmentScorecard, getRoleAssistantSuggestions, buildLocalCivicAssistantReply, haversineDistanceMeters, buildSpatialHotspots, computeGeographicCoverage, buildIssuesCsvExport, buildCivicAuditJsonBundle, buildExecutiveBriefHtml, getRolePermissionMatrix, getUserInitials, SAHIWAL_NEIGHBOURHOODS, summarizeCitizenDashboard, type Issue, type SlaAssignmentRecord } from '@/lib/citypulse/model';
 const base:Issue={id:'test',title:'Pothole report',description:'Large pothole on a road',category:'Road damage',severity:'High',status:'Reported',location:'Sahiwal',lat:30.6682,lng:73.1086,createdAt:'2026-11-26T09:00:00Z',department:'Public Works',assignee:'Ali Hassan',notes:['Repaired pothole'],afterPhoto:'data:image/png;base64,abc'};
 describe('CityPulse workflow',()=>{
- it('moves through the exact reporting-to-completion sequence',()=>{const expected=['Reported','Under Review','Verified','Assigned','In Progress','Resolved','Verified Complete'];let issue=base;expect(issue.status).toBe(expected[0]);for(const status of expected.slice(1)){issue=advanceIssue(issue,'City Administrator');expect(issue.status).toBe(status);}expect(nextStatus(issue.status)).toBeUndefined();expect(statuses).toEqual(expected);});
- it('requires a department and staff before assignment',()=>{expect(()=>advanceIssue({...base,status:'Verified',department:''},'City Administrator')).toThrow('department');expect(()=>advanceIssue({...base,status:'Verified',assignee:''},'City Administrator')).toThrow('staff');});
- it('requires maintenance evidence before resolving',()=>{const {afterPhoto,...withoutPhoto}=base;expect(()=>advanceIssue({...withoutPhoto,status:'In Progress'},'Maintenance Worker')).toThrow('photograph');expect(()=>advanceIssue({...base,status:'In Progress',notes:[]},'Maintenance Worker')).toThrow('note');});
+ it('moves through the strict multi-role handoff sequence',()=>{
+   const steps:[string, Issue['status']][]=[
+     ['Field Inspector','Under Review'],
+     ['Field Inspector','Verified'],
+   ];
+   let issue=base;
+   expect(issue.status).toBe('Reported');
+   for (const [actor, expectedStatus] of steps) {
+     issue=advanceIssue(issue, actor as Parameters<typeof advanceIssue>[1]);
+     expect(issue.status).toBe(expectedStatus);
+   }
+   // Department assignment is persisted by the department-assignment RPC, not a crew selection.
+   issue = { ...issue, status: 'Assigned', assignee: '' };
+   issue = advanceIssue(issue, 'Department Administrator');
+   expect(issue.status).toBe('In Progress');
+   issue = advanceIssue(issue, 'Department Administrator');
+   expect(issue.status).toBe('Resolved');
+   issue = advanceIssue(issue, 'City Administrator');
+   expect(issue.status).toBe('Verified Complete');
+   expect(nextStatus(issue.status)).toBeUndefined();
+   expect(statuses).toEqual(['Reported','Under Review','Verified','Assigned','In Progress','Resolved','Verified Complete']);
+ });
+ it('allows department-managed work without an individual crew assignee',()=>{expect(()=>advanceIssue({...base,status:'Verified',department:''},'Field Inspector')).toThrow();expect(advanceIssue({...base,status:'Assigned',assignee:''},'Department Administrator').status).toBe('In Progress');});
+ it('requires maintenance evidence before resolving',()=>{const {afterPhoto,...withoutPhoto}=base;expect(()=>advanceIssue({...withoutPhoto,status:'In Progress'},'Department Administrator')).toThrow('photograph');expect(()=>advanceIssue({...base,status:'In Progress',notes:[]},'Department Administrator')).toThrow('note');});
  it('citizen preview cannot advance a maintenance stage',()=>{for(const status of statuses)expect(canAdvancePreview('Citizen',status)).toBe(false);expect(()=>advanceIssue(base,'Citizen')).toThrow();});
  it('automatic stage history is not a maintenance note',()=>{expect(()=>advanceIssue({...base,status:'In Progress',notes:['Assigned · City Administrator (sample workflow)']},'Maintenance Worker')).toThrow('maintenance note');});
- it('inspector verifies reports and completed repairs',()=>{expect(canAdvancePreview('Field Inspector','Under Review')).toBe(true);expect(canAdvancePreview('Field Inspector','Resolved')).toBe(true);expect(canAdvancePreview('Field Inspector','Verified')).toBe(false);});
- it('worker preview performs assigned maintenance only',()=>{expect(advanceIssue({...base,status:'Assigned'},'Maintenance Worker').status).toBe('In Progress');expect(canAdvancePreview('Maintenance Worker','Resolved')).toBe(false);});
+ it('inspector handles intake and verification only',()=>{expect(canAdvancePreview('Field Inspector','Reported')).toBe(true);expect(canAdvancePreview('Field Inspector','Under Review')).toBe(true);expect(canAdvancePreview('Field Inspector','Verified')).toBe(false);expect(canAdvancePreview('Field Inspector','Resolved')).toBe(false);});
+ it('city admin performs final Verified Complete closure only',()=>{expect(canAdvancePreview('City Administrator','Resolved')).toBe(true);expect(canAdvancePreview('City Administrator','Reported')).toBe(false);expect(canAdvancePreview('City Administrator','Assigned')).toBe(false);expect(stageOwnerFor('Resolved')).toBe('City Administrator');});
+ it('department administrators manage assigned maintenance directly',()=>{expect(advanceIssue({...base,status:'Assigned',assignee:''},'Department Administrator').status).toBe('In Progress');expect(canAdvancePreview('Department Administrator','In Progress')).toBe(true);expect(canAdvancePreview('Maintenance Worker','Assigned')).toBe(true);});
  it('all sample metric counts derive from the same issues',()=>{const issues=seedIssues({});expect(summary(issues)).toEqual({total:128,verified:96,pending:48,resolved:48});const report={...base,id:'new',status:'Reported' as const};expect(summary([report,...issues]).total).toBe(129);});
 });
 
@@ -194,5 +216,47 @@ describe('Phase 2L governance role permission matrix', () => {
       'department_admin',
       'city_admin',
     ]);
+  });
+});
+
+describe('UI cleanup & Citizen profile helpers', () => {
+  it('computes dynamic user initials from full name or email with CP fallback', () => {
+    expect(getUserInitials('Laiba Ansari', 'laiba@example.com')).toBe('LA');
+    expect(getUserInitials('Muhammad Usman Tariq', null)).toBe('MT');
+    expect(getUserInitials('', 'ali.raza@example.com')).toBe('AR');
+    expect(getUserInitials('', 'sara@example.com')).toBe('SA');
+    expect(getUserInitials(null, null)).toBe('CP');
+  });
+
+  it('provides Sahiwal local neighbourhoods including Farid Town and Civil Lines', () => {
+    expect(SAHIWAL_NEIGHBOURHOODS).toEqual([
+      'Farid Town',
+      'Shadman Town',
+      'High Street',
+      'Satellite Town',
+      'Civil Lines',
+      'Other',
+    ]);
+  });
+});
+
+describe('Shared Citizen visibility & live dashboard metrics', () => {
+  it('separates own report counts from community totals without hiding community activity', () => {
+    const sample: Issue[] = [
+      { ...base, id: 'CP-1', reporterId: 'citizen-a', status: 'Reported' },
+      { ...base, id: 'CP-2', reporterId: 'citizen-a', status: 'In Progress' },
+      { ...base, id: 'CP-3', reporterId: 'citizen-a', status: 'Verified Complete' },
+      { ...base, id: 'CP-4', reporterId: 'citizen-b', status: 'Assigned' },
+      { ...base, id: 'CP-5', reporterId: 'citizen-b', status: 'Resolved' },
+    ];
+    expect(summarizeCitizenDashboard(sample, 'citizen-a')).toEqual({
+      myTotal: 3,
+      myAwaitingReview: 1,
+      myInProgress: 1,
+      myCompleted: 1,
+      communityTotal: 5,
+      communityInProgress: 2,
+      communityCompleted: 2,
+    });
   });
 });

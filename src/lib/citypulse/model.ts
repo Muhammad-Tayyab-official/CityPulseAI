@@ -10,11 +10,18 @@ export const departmentFor = (category: Category) => category === 'Waste accumul
 export function nextStatus(status: Status): Status | undefined { return statuses[statuses.indexOf(status) + 1]; }
 // This is a demonstration of navigation and workflow access, not an authorization boundary.
 export function canAdvancePreview(role: Role, status: Status): boolean {
-  if (role === 'City Administrator') return status !== 'Verified Complete';
-  if (role === 'Field Inspector') return ['Reported', 'Under Review', 'Resolved'].includes(status);
-  if (role === 'Department Administrator') return status === 'Verified';
+  if (role === 'Field Inspector') return ['Reported', 'Under Review'].includes(status);
+  if (role === 'Department Administrator') return ['Assigned', 'In Progress'].includes(status);
   if (role === 'Maintenance Worker') return status === 'Assigned' || status === 'In Progress';
+  if (role === 'City Administrator') return status === 'Resolved';
   return false;
+}
+export function stageOwnerFor(status: Status): string {
+  if (status === 'Reported' || status === 'Under Review') return 'Field Inspector';
+  if (status === 'Verified') return 'Department Administrator';
+  if (status === 'Assigned' || status === 'In Progress') return 'Department Administrator';
+  if (status === 'Resolved') return 'City Administrator';
+  return 'Closed';
 }
 export function advanceIssue(issue: Issue, role: Role): Issue {
   const next = nextStatus(issue.status);
@@ -1006,32 +1013,103 @@ export function getRolePermissionMatrix(): RoleGovernanceRow[] {
     {
       role: 'Citizen',
       dbCode: 'citizen',
-      dataScope: 'Own submitted reports & personal notifications',
-      capabilities: 'Submit geo-tagged civic reports with evidence photos, track status, query personal AI assistant',
+      dataScope: 'Community report feed (PII-free) & personal notifications',
+      capabilities: 'Submit geo-tagged civic reports with photos, track own & community reports, query civic AI assistant',
     },
     {
       role: 'Field Inspector',
       dbCode: 'field_inspector',
-      dataScope: 'All reported & under-review civic submissions',
-      capabilities: 'Inspect evidence, run advisory Gemini text/image triage, verify valid issues & route to departments',
+      dataScope: 'Citywide intake, review, and verified reports',
+      capabilities: 'Inspect evidence, run advisory Gemini triage, verify reports, and route verified issues to the responsible department',
     },
     {
       role: 'Maintenance Worker',
       dbCode: 'maintenance_worker',
-      dataScope: 'Work orders assigned to own user ID',
-      capabilities: 'Start assigned work orders, monitor SLA due dates, upload repair proof & mark resolved',
+      dataScope: 'Legacy assigned work orders retained for historical records',
+      capabilities: 'Legacy field-crew access retained for existing records; new issues are managed by Department Administrators',
     },
     {
       role: 'Department Administrator',
       dbCode: 'department_admin',
-      dataScope: 'Issues & assignments within assigned department',
-      capabilities: 'Assign field crews, set SLA deadlines, confirm Verified Complete closure, view department analytics',
+      dataScope: 'All issues within the assigned department',
+      capabilities: 'Assign verified issues to the department, manage progress, add work notes and completion evidence, and monitor department analytics',
     },
     {
       role: 'City Administrator',
       dbCode: 'city_admin',
-      dataScope: 'Full citywide Sahiwal workspace & audit logs',
-      capabilities: 'Full cross-department oversight, SLA escalation monitoring, multi-format exports, immutable audit trail',
+      dataScope: 'Full citywide Sahiwal workspace & immutable audit logs',
+      capabilities: 'Provision staff, grant final Resolved -> Verified Complete closure, permanently delete reports, export briefs',
     },
   ];
+}
+
+
+export const SAHIWAL_NEIGHBOURHOODS = [
+  'Farid Town',
+  'Shadman Town',
+  'High Street',
+  'Satellite Town',
+  'Civil Lines',
+  'Other',
+] as const;
+
+export function getUserInitials(fullName?: string | null, email?: string | null): string {
+  const cleanName = (fullName ?? '').trim();
+  if (cleanName) {
+    const parts = cleanName.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
+    }
+    return parts[0]!.slice(0, 2).toUpperCase();
+  }
+
+  const cleanEmail = (email ?? '').trim();
+  if (cleanEmail) {
+    const localPart = cleanEmail.split('@')[0] ?? '';
+    const segments = localPart.split(/[._-]+/).filter(Boolean);
+    if (segments.length >= 2) {
+      return `${segments[0]![0] ?? ''}${segments[1]![0] ?? ''}`.toUpperCase();
+    }
+    const alnum = localPart.replace(/[^a-zA-Z0-9]/g, '');
+    if (alnum.length >= 2) return alnum.slice(0, 2).toUpperCase();
+    if (alnum.length === 1) return alnum.toUpperCase();
+  }
+
+  return 'CP';
+}
+
+
+export type CitizenDashboardMetrics = {
+  myTotal: number;
+  myAwaitingReview: number;
+  myInProgress: number;
+  myCompleted: number;
+  communityTotal: number;
+  communityInProgress: number;
+  communityCompleted: number;
+};
+
+export function summarizeCitizenDashboard(
+  allIssues: Issue[],
+  currentUserId?: string | null
+): CitizenDashboardMetrics {
+  const mine = currentUserId
+    ? allIssues.filter((issue) => issue.reporterId === currentUserId)
+    : [];
+  const countActive = (rows: Issue[]) =>
+    rows.filter((issue) => ['Assigned', 'In Progress'].includes(issue.status)).length;
+  const countDone = (rows: Issue[]) =>
+    rows.filter((issue) => ['Resolved', 'Verified Complete'].includes(issue.status)).length;
+  const countReview = (rows: Issue[]) =>
+    rows.filter((issue) => ['Reported', 'Under Review', 'Verified'].includes(issue.status)).length;
+
+  return {
+    myTotal: mine.length,
+    myAwaitingReview: countReview(mine),
+    myInProgress: countActive(mine),
+    myCompleted: countDone(mine),
+    communityTotal: allIssues.length,
+    communityInProgress: countActive(allIssues),
+    communityCompleted: countDone(allIssues),
+  };
 }

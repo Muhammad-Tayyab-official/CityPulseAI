@@ -233,11 +233,11 @@ export function DetectionPage() {
     {!isStaff ? <div className="info-note"><ShieldCheck className="size-4 shrink-0 mt-0.5"/>AI classification is available only to Field Inspectors, Department Administrators, and City Administrators.</div> : <div className="section-layout">
       <section className="form-section">
         <div className="flex items-center gap-2 mb-3"><BrainCircuit className="size-5 text-primary"/><h2 className="mb-0">Text-based issue classification</h2></div>
-        <div className="field"><label htmlFor="ai-report-select">Select a report</label><select id="ai-report-select" className="field-select" value={selectedIssueId} onChange={(e) => { setSelectedIssueId(e.target.value); setConsent(false); }}>
+        <div className="field"><label htmlFor="ai-report-select">Select a report</label><select id="ai-report-select" className="field-select w-full" value={selectedIssueId} onChange={(e) => { setSelectedIssueId(e.target.value); setConsent(false); }}>
           <option value="">Choose a pending report</option>
           {eligibleIssues.map((issue) => <option key={issue.dbId} value={issue.dbId}>{issue.id} · {issue.title} · {issue.status}</option>)}
         </select></div>
-        {selectedIssue ? <div className="panel mb-4"><strong>{selectedIssue.title}</strong><p className="text-sm text-muted-foreground mt-2">{selectedIssue.description}</p><p className="text-xs text-muted-foreground mt-2">Current human-entered category: {selectedIssue.category} · Current status: {selectedIssue.status}</p></div> : <p className="text-sm text-muted-foreground">No reports are currently eligible. A report must be in Reported or Under Review status.</p>}
+        {selectedIssue ? <div className="cp-inset-card mb-4"><strong>{selectedIssue.title}</strong><p className="text-sm text-muted-foreground mt-2">{selectedIssue.description}</p><p className="text-xs text-muted-foreground mt-2">Current human-entered category: {selectedIssue.category} · Current status: {selectedIssue.status}</p></div> : <p className="text-sm text-muted-foreground">No reports are currently eligible. A report must be in Reported or Under Review status.</p>}
         <div className="info-note mb-4"><Info className="size-4 shrink-0 mt-0.5"/>Privacy notice: Gemini free-tier content may be used by Google to improve its products. Use synthetic/demo reports only during this phase. Do not analyze reports containing names, phone numbers, addresses tied to individuals, or other sensitive personal information.</div>
         <label className="flex items-start gap-2 text-sm mb-4"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1"/><span>I understand the free-tier data-use notice and confirm this report text and attached photograph contain no sensitive personal information.</span></label>
         <Button onClick={runClassification} disabled={!selectedIssueId || !consent || analyzing || !configured}>
@@ -261,10 +261,10 @@ export function DetectionPage() {
           {analysis.status === 'pending_review' ? <div className="border-t mt-5 pt-5">
             <h3 className="font-semibold mb-2">Human review decision</h3>
             <p className="text-xs text-muted-foreground mb-4">Review or correct the AI recommendation. This decision is recorded separately and does not verify the report or assign it to a department.</p>
-            <div className="field"><label htmlFor="review-category">Reviewed category</label><select id="review-category" className="field-select" value={reviewCategory} onChange={e=>setReviewCategory(e.target.value)}>{Object.entries(categoryLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></div>
-            <div className="field"><label htmlFor="review-severity">Reviewed severity</label><select id="review-severity" className="field-select" value={reviewSeverity} onChange={e=>setReviewSeverity(e.target.value)}>{Object.entries(severityLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></div>
-            <div className="field"><label htmlFor="review-department">Reviewed department recommendation</label><select id="review-department" className="field-select" value={reviewDepartment} onChange={e=>setReviewDepartment(e.target.value)}><option value="">Choose department</option>{departmentOptions.filter(d=>profile?.role !== 'department_admin' || d.id === profile.department_id).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
-            <div className="field"><label htmlFor="review-feedback">Reviewer feedback (optional)</label><textarea id="review-feedback" className="field-input min-h-20" maxLength={600} value={reviewFeedback} onChange={e=>setReviewFeedback(e.target.value)} placeholder="Explain why you accepted, rejected or corrected this suggestion…"/></div>
+            <div className="field"><label htmlFor="review-category">Reviewed category</label><select id="review-category" className="field-select w-full" value={reviewCategory} onChange={e=>setReviewCategory(e.target.value)}>{Object.entries(categoryLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></div>
+            <div className="field"><label htmlFor="review-severity">Reviewed severity</label><select id="review-severity" className="field-select w-full" value={reviewSeverity} onChange={e=>setReviewSeverity(e.target.value)}>{Object.entries(severityLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></div>
+            <div className="field"><label htmlFor="review-department">Reviewed department recommendation</label><select id="review-department" className="field-select w-full" value={reviewDepartment} onChange={e=>setReviewDepartment(e.target.value)}><option value="">Choose department</option>{departmentOptions.filter(d=>profile?.role !== 'department_admin' || d.id === profile.department_id).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
+            <div className="field"><label htmlFor="review-feedback">Reviewer feedback (optional)</label><textarea id="review-feedback" className="field-textarea min-h-24" maxLength={600} value={reviewFeedback} onChange={e=>setReviewFeedback(e.target.value)} placeholder="Explain why you accepted, rejected or corrected this suggestion…"/></div>
             <div className="flex flex-wrap gap-2"><Button onClick={()=>submitHumanReview('accepted')} disabled={reviewing}>{reviewing?'Saving…':'Accept reviewed suggestion'}</Button><Button variant="outline" onClick={()=>submitHumanReview('rejected')} disabled={reviewing}>Reject suggestion</Button></div>
           </div> : <div className="border-t mt-5 pt-4"><p className="text-sm font-medium">Human review: {analysis.status}</p>{analysis.reviewed_category && <p className="text-xs text-muted-foreground mt-2">Recorded category: {categoryLabels[analysis.reviewed_category] ?? analysis.reviewed_category} · Severity: {severityLabels[analysis.reviewed_severity ?? ''] ?? '—'}</p>}{analysis.reviewer_feedback && <p className="text-sm mt-2">Feedback: {analysis.reviewer_feedback}</p>}{analysis.reviewed_at && <p className="text-xs text-muted-foreground mt-2">Reviewed by {reviewerName || 'authorized staff'} · {new Date(analysis.reviewed_at).toLocaleString()}</p>}</div>}
           <p className="text-xs text-muted-foreground mt-5">This result is advisory only. The original category, severity, verification status, and assigned department remain unchanged, even after accepting the AI recommendation.</p>
@@ -273,8 +273,8 @@ export function DetectionPage() {
       </section>
     </div>}
     <section className="section-layout mt-6">
-      <div className="form-section"><div className="flex items-center gap-2 mb-3"><ScanLine className="size-5 text-primary"/><h2 className="mb-0">Image-based infrastructure analysis</h2></div>{selectedIssue?.photo ? <><img src={selectedIssue.photo} alt="Uploaded infrastructure report" className="w-full max-h-64 object-contain rounded-md border bg-muted"/><p className="text-xs text-muted-foreground mt-2">Using the private photograph already attached to {selectedIssue.id}. The image is retrieved server-side through the signed-in staff member's permissions.</p></> : <div className="info-note"><Info className="size-4 shrink-0 mt-0.5"/>The selected report has no uploaded photograph. Choose a report with a photo in the report selector above.</div>}<div className="info-note mt-4"><Info className="size-4 shrink-0 mt-0.5"/>Only the latest report-stage image is analyzed. JPEG, PNG and WebP up to 8 MB are supported. Image-only estimates may be uncertain and never replace an on-site inspection.</div><Button className="mt-5" onClick={runImageAnalysis} disabled={!selectedIssue?.photo || !selectedIssueId || !consent || imageAnalyzing || !configured}><ScanLine/>{imageAnalyzing ? 'Analyzing photograph…' : 'Analyze report photograph'}</Button></div>
-      <div className="panel"><div className="flex items-center gap-2 mb-3"><ShieldCheck className="size-5 text-primary"/><h2>Human decision remains authoritative</h2></div><p className="text-sm text-muted-foreground">AI suggestions are stored separately for audit. Inspectors must verify the real-world issue. No AI output can mark a report Verified, change its official category or severity, or assign it to a department.</p><Button variant="outline" className="mt-5 w-full" asChild><Link to="/report">Create a manual report<ArrowRight/></Link></Button></div>
+      <div className="form-section"><div className="flex items-center gap-2 mb-3"><ScanLine className="size-5 text-primary"/><h2 className="mb-0">Image-based infrastructure analysis</h2></div>{selectedIssue?.photo ? <><img src={selectedIssue.photo} alt="Uploaded infrastructure report" className="w-full max-h-64 object-contain rounded-md border bg-muted" loading="lazy" decoding="async"/><p className="text-xs text-muted-foreground mt-2">Using the private photograph already attached to {selectedIssue.id}. The image is retrieved server-side through the signed-in staff member's permissions.</p></> : <div className="info-note"><Info className="size-4 shrink-0 mt-0.5"/>The selected report has no uploaded photograph. Choose a report with a photo in the report selector above.</div>}<div className="info-note mt-4"><Info className="size-4 shrink-0 mt-0.5"/>Only the latest report-stage image is analyzed. JPEG, PNG and WebP up to 8 MB are supported. Image-only estimates may be uncertain and never replace an on-site inspection.</div><Button className="mt-5" onClick={runImageAnalysis} disabled={!selectedIssue?.photo || !selectedIssueId || !consent || imageAnalyzing || !configured}><ScanLine/>{imageAnalyzing ? 'Analyzing photograph…' : 'Analyze report photograph'}</Button></div>
+      <div className="panel p-6 flex flex-col justify-between gap-4"><div><div className="flex items-center gap-2 mb-3"><ShieldCheck className="size-5 text-primary"/><h2 className="text-base font-bold">Human decision remains authoritative</h2></div><p className="text-sm text-muted-foreground">AI suggestions are stored separately for audit. Inspectors must verify the real-world issue. No AI output can mark a report Verified, change its official category or severity, or assign it to a department.</p></div><Button variant="outline" className="w-full" asChild><Link to="/report">Create a manual report<ArrowRight/></Link></Button></div>
     </section>
   </>;
 }
@@ -421,7 +421,7 @@ export function AssistantPage() {
               <div className="assistant-icon">
                 <Sparkles className="size-7" />
               </div>
-              <h2>Ask CityPulse about Sahiwal operations</h2>
+              <h2>Ask about your reports</h2>
               <p>
                 Queries are answered strictly from records visible to your <strong>{role}</strong> account ({issues.length} accessible report{issues.length === 1 ? '' : 's'}). Try a prompt or reference code like <strong>CP-1001</strong>.
               </p>
@@ -449,7 +449,7 @@ export function AssistantPage() {
           {messages.map((m) => (
             <div key={m.id} className={`chat-message ${m.user ? 'user' : ''}`}>
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <strong className="text-primary text-[10px] uppercase tracking-wider flex items-center gap-1.5">
+                <strong className="text-primary text-xs uppercase tracking-wider flex items-center gap-1.5">
                   {m.user ? (
                     'You'
                   ) : (
@@ -461,14 +461,14 @@ export function AssistantPage() {
                     </>
                   )}
                 </strong>
-                <span className="text-[10px] text-muted-foreground">{m.timestamp}</span>
+                <span className="text-xs text-muted-foreground">{m.timestamp}</span>
               </div>
               <div className="whitespace-pre-line">{m.text}</div>
             </div>
           ))}
           {sending && (
             <div className="chat-message">
-              <strong className="block text-primary text-[10px] mb-1">ANALYZING RLS-SCOPED RECORDS…</strong>
+              <strong className="block text-primary text-xs mb-1">ANALYZING RLS-SCOPED RECORDS…</strong>
               <span className="text-muted-foreground">Querying authorized civic metrics…</span>
             </div>
           )}
@@ -494,7 +494,7 @@ export function AssistantPage() {
             <Send />
           </Button>
         </form>
-        <p className="text-center text-[10px] text-muted-foreground mt-3">
+        <p className="text-center text-xs text-muted-foreground mt-3">
           Advisory intelligence only · Respects Supabase RLS & role scope · Does not alter official issue statuses or assignments
         </p>
       </div>

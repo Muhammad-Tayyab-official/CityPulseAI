@@ -180,7 +180,7 @@ export function MapPage() {
         </div>
         <div className="panel map-metric">
           <span>Critical zones</span>
-          <strong className={coverage.criticalHotspotCount > 0 ? 'text-red-600' : ''}>
+          <strong className={coverage.criticalHotspotCount > 0 ? 'cp-text-danger' : ''}>
             {coverage.criticalHotspotCount}
           </strong>
           <small className="text-[10px] text-muted-foreground">High-severity / dense clusters</small>

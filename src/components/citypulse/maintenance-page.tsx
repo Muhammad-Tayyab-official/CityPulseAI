@@ -9,6 +9,7 @@ import {
   issueToSlaRecord,
   summarizeSla,
   type Issue,
+  type SlaEvaluation,
   type SlaState,
 } from '@/lib/citypulse/model';
 import { PageHeading, SeverityBadge, IssueDetail, IssuesTable } from './shared';
@@ -22,9 +23,8 @@ const columns = [
 
 type SlaFilter = 'all' | 'escalated' | Exclude<SlaState, 'completed'>;
 
-function SlaBadge({ issue }: { issue: Issue }) {
-  const evaluation = evaluateIssueSla(issue);
-  if (!evaluation || evaluation.state === 'completed') return null;
+function SlaBadge({ evaluation, dueAt }: { evaluation: SlaEvaluation; dueAt?: string | null | undefined }) {
+  if (evaluation.state === 'completed') return null;
   const cls =
     evaluation.state === 'overdue'
       ? 'cp-sla-badge cp-sla-overdue'
@@ -34,14 +34,14 @@ function SlaBadge({ issue }: { issue: Issue }) {
           ? 'cp-sla-badge cp-sla-on-track'
           : 'cp-sla-badge cp-sla-no-deadline';
   return (
-    <span className={cls} title={formatSlaTiming(evaluation, issue.dueAt)}>
+    <span className={cls} title={formatSlaTiming(evaluation, dueAt)}>
       {evaluation.label}
     </span>
   );
 }
 
 export function MaintenancePage() {
-  const { issues, role, search, profile, user } = useCity();
+  const { issues, departments, isWorkerHead, workerHeadDepartmentIds, role, search, profile, user } = useCity();
   const [department, setDepartment] = useState('all');
   const [slaFilter, setSlaFilter] = useState<SlaFilter>('all');
   const [selected, setSelected] = useState<Issue>();
@@ -57,10 +57,28 @@ export function MaintenancePage() {
       return issues.filter((i) => !i.departmentId || i.departmentId === profile.department_id);
     }
     if (isWorker && user?.id) {
+      if (isWorkerHead) {
+        return issues.filter(
+          (i) =>
+            i.assignedToId === user.id ||
+            (i.departmentId && workerHeadDepartmentIds.includes(i.departmentId))
+        );
+      }
       return issues.filter((i) => i.assignedToId === user.id);
     }
     return issues;
-  }, [issues, isDeptAdmin, isWorker, profile?.department_id, user?.id]);
+  }, [issues, isDeptAdmin, isWorker, isWorkerHead, workerHeadDepartmentIds, profile?.department_id, user?.id]);
+
+  // Precompute SLA evaluation once per visible issue instead of per render card
+  const slaByIssueId = useMemo(() => {
+    const map = new Map<string, SlaEvaluation>();
+    if (!canViewSla) return map;
+    roleScopedIssues.forEach((issue) => {
+      const ev = evaluateIssueSla(issue);
+      if (ev) map.set(issue.id, ev);
+    });
+    return map;
+  }, [roleScopedIssues, canViewSla]);
 
   const slaRecords = useMemo(
     () =>
@@ -77,62 +95,86 @@ export function MaintenancePage() {
   );
 
   const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return roleScopedIssues.filter((i) => {
       if (department !== 'all' && i.department !== department) return false;
-      if (!`${i.title} ${i.location} ${i.id}`.toLowerCase().includes(search.toLowerCase())) return false;
+      if (q && !`${i.title} ${i.location} ${i.id}`.toLowerCase().includes(q)) return false;
       if (canViewSla && slaFilter !== 'all') {
-        const evalResult = evaluateIssueSla(i);
+        const evalResult = slaByIssueId.get(i.id);
         if (!evalResult || evalResult.state === 'completed') return false;
         if (slaFilter === 'escalated') return evalResult.isEscalated;
         return evalResult.state === slaFilter;
       }
       return true;
     });
-  }, [roleScopedIssues, department, search, canViewSla, slaFilter]);
+  }, [roleScopedIssues, department, search, canViewSla, slaFilter, slaByIssueId]);
+
+  const columnsWithRows = useMemo(
+    () =>
+      columns.map((col) => ({
+        ...col,
+        rows: filtered.filter((i) => col.statuses.includes(i.status)),
+      })),
+    [filtered]
+  );
+
+  const listRows = useMemo(
+    () => filtered.filter((i) => !['Reported', 'Under Review'].includes(i.status)),
+    [filtered]
+  );
+
+  const headDeptIds = useMemo(
+    () => new Set(departments.map((d) => d.worker_head_id).filter(Boolean)),
+    [departments]
+  );
 
   return (
     <>
       <PageHeading
         title="Maintenance management"
-        description="Turn verified reports into work that makes a difference."
+        description={
+          isWorker && isWorkerHead
+            ? 'Manage department repairs, track progress, and record completion evidence.'
+            : 'Turn verified reports into work that makes a difference.'
+        }
       >
         <span className="connection-badge">
           <Wrench className="size-3.5" />
-          {role} · authorized access
+          {role}
         </span>
       </PageHeading>
 
       <div className="info-note">
         <ClipboardCheck className="size-4 shrink-0 mt-0.5" />
-        Live workflow · Reported → Under Review → Verified → Assigned → In Progress → Resolved → Verified Complete
+        Live workflow · Inspector verifies → Department Admin manages the repair and records evidence → City Admin closes
       </div>
 
       {canViewSla && (
         <section className="cp-sla-strip" aria-label="SLA monitoring summary">
           <div className="cp-sla-kpi">
             <span>Overdue</span>
-            <strong className="text-red-700">{slaSummary.overdue}</strong>
+            <strong className="cp-text-danger">{slaSummary.overdue}</strong>
             <small>Past recorded due_at</small>
           </div>
           <div className="cp-sla-kpi">
             <span>Due soon (48h)</span>
-            <strong className="text-amber-700">{slaSummary.dueSoon}</strong>
+            <strong className="cp-text-warning">{slaSummary.dueSoon}</strong>
             <small>Within next 48 hours</small>
           </div>
           <div className="cp-sla-kpi">
             <span>On track</span>
-            <strong className="text-emerald-700">{slaSummary.onTrack}</strong>
+            <strong className="cp-text-success">{slaSummary.onTrack}</strong>
             <small>Beyond 48h window</small>
           </div>
           <div className="cp-sla-kpi">
             <span>No deadline</span>
-            <strong className="text-slate-600">{slaSummary.noDeadline}</strong>
+            <strong className="cp-text-muted">{slaSummary.noDeadline}</strong>
             <small>No due_at recorded</small>
           </div>
           {(isCityAdmin || isDeptAdmin) && (
             <div className="cp-sla-kpi">
               <span>High severity at risk</span>
-              <strong className="text-red-700">{slaSummary.highSeverityAtRisk}</strong>
+              <strong className="cp-text-danger">{slaSummary.highSeverityAtRisk}</strong>
               <small>High priority escalated</small>
             </div>
           )}
@@ -142,9 +184,9 @@ export function MaintenancePage() {
       {canViewSla && (slaSummary.overdue > 0 || slaSummary.dueSoon > 0) && (
         <div className="cp-sla-panel">
           <div className="flex items-start gap-2.5">
-            <ShieldAlert className="size-4 shrink-0 text-red-700 mt-0.5" />
+            <ShieldAlert className="size-4 shrink-0 cp-text-danger mt-0.5" />
             <div className="text-xs leading-relaxed">
-              <strong className="text-red-800">SLA Escalation Alert:</strong>{' '}
+              <strong className="cp-text-danger">SLA Escalation Alert:</strong>{' '}
               {slaSummary.overdue} overdue and {slaSummary.dueSoon} due-soon (48h) active work order(s) require staff attention.
               Escalation alerts are advisory only—CityPulse never auto-reassigns workers or alters official workflow status.
             </div>
@@ -184,20 +226,10 @@ export function MaintenancePage() {
         )}
 
         <div className="flex gap-1 ml-auto">
-          <Button
-            variant={view === 'board' ? 'secondary' : 'ghost'}
-            size="icon"
-            title="Board view"
-            onClick={() => setView('board')}
-          >
+          <Button variant={view === 'board' ? 'secondary' : 'ghost'} size="icon" title="Board view" onClick={() => setView('board')}>
             <Columns3 />
           </Button>
-          <Button
-            variant={view === 'list' ? 'secondary' : 'ghost'}
-            size="icon"
-            title="List view"
-            onClick={() => setView('list')}
-          >
+          <Button variant={view === 'list' ? 'secondary' : 'ghost'} size="icon" title="List view" onClick={() => setView('list')}>
             <List />
           </Button>
         </div>
@@ -205,69 +237,65 @@ export function MaintenancePage() {
 
       {view === 'board' ? (
         <div className="kanban">
-          {columns.map((col) => {
-            const rows = filtered.filter((i) => col.statuses.includes(i.status));
-            return (
-              <section className="kanban-col" key={col.title}>
-                <h2>
-                  <span>
-                    <i className={`legend-dot tone-${col.tone}`} />
-                    {col.title}
-                  </span>
-                  <span className="text-muted-foreground">{rows.length}</span>
-                </h2>
-                {rows.slice(0, 8).map((i) => {
-                  const slaEval = canViewSla ? evaluateIssueSla(i) : null;
-                  return (
-                    <Button
-                      variant="ghost"
-                      className="work-card"
-                      key={i.id}
-                      onClick={() => setSelected(i)}
-                    >
-                      <div className="flex justify-between items-center gap-1">
-                        <small>{i.id}</small>
-                        <SeverityBadge severity={i.severity} />
-                      </div>
-                      <h3>{i.title}</h3>
-                      <p>{i.location}</p>
-                      {canViewSla && slaEval && slaEval.state !== 'completed' && (
-                        <div className="flex items-center justify-between gap-1 mt-1">
-                          <SlaBadge issue={i} />
-                          <span className="text-[9px] text-muted-foreground flex items-center gap-1">
-                            <Clock3 className="size-2.5" />
-                            {formatSlaTiming(slaEval, i.dueAt)}
-                          </span>
-                        </div>
-                      )}
-                      <div className="work-meta">
-                        <small>{i.department}</small>
+          {columnsWithRows.map((col) => (
+            <section className="kanban-col" key={col.title}>
+              <h2>
+                <span>
+                  <i className={`legend-dot tone-${col.tone}`} />
+                  {col.title}
+                </span>
+                <span className="text-muted-foreground">{col.rows.length}</span>
+              </h2>
+              {col.rows.slice(0, 8).map((i) => {
+                const slaEval = slaByIssueId.get(i.id);
+                const assignedToHead = Boolean(i.assignedToId && headDeptIds.has(i.assignedToId));
+                return (
+                  <Button
+                    variant="ghost"
+                    className="work-card"
+                    key={i.id}
+                    onClick={() => setSelected(i)}
+                  >
+                    <div className="flex justify-between items-center gap-1">
+                      <small>{i.id}</small>
+                      <SeverityBadge severity={i.severity} />
+                    </div>
+                    <h3>{i.title}</h3>
+                    <p>{i.location}</p>
+                    {canViewSla && slaEval && slaEval.state !== 'completed' && (
+                      <div className="flex items-center justify-between gap-1 mt-1">
+                        <SlaBadge evaluation={slaEval} dueAt={i.dueAt} />
                         <span className="text-[9px] text-muted-foreground flex items-center gap-1">
-                          <UserRound className="size-3" />
-                          {i.assignee || 'Unassigned'}
+                          <Clock3 className="size-2.5" />
+                          {formatSlaTiming(slaEval, i.dueAt)}
                         </span>
                       </div>
-                    </Button>
-                  );
-                })}
-                {rows.length > 8 && (
-                  <Button variant="link" size="sm" onClick={() => setView('list')}>
-                    View all {rows.length} work orders
+                    )}
+                    <div className="work-meta">
+                      <small>{i.department}</small>
+                      <span className="text-[9px] text-muted-foreground flex items-center gap-1">
+                        <UserRound className="size-3" />
+                        {i.assignee || 'Unassigned'}
+                        {assignedToHead && <span className="cp-head-badge">Head</span>}
+                      </span>
+                    </div>
                   </Button>
-                )}
-                {!rows.length && (
-                  <p className="text-xs text-muted-foreground py-8 text-center">No work orders</p>
-                )}
-              </section>
-            );
-          })}
+                );
+              })}
+              {col.rows.length > 8 && (
+                <Button variant="link" size="sm" onClick={() => setView('list')}>
+                  View all {col.rows.length} work orders
+                </Button>
+              )}
+              {!col.rows.length && (
+                <p className="text-xs text-muted-foreground py-8 text-center">No work orders</p>
+              )}
+            </section>
+          ))}
         </div>
       ) : (
         <section className="panel">
-          <IssuesTable
-            issues={filtered.filter((i) => !['Reported', 'Under Review'].includes(i.status))}
-            onSelect={setSelected}
-          />
+          <IssuesTable issues={listRows} onSelect={setSelected} />
         </section>
       )}
 
@@ -298,9 +326,9 @@ export function MaintenancePage() {
                   <tr key={row.department}>
                     <td className="font-medium">{row.department}</td>
                     <td>{row.active}</td>
-                    <td className={row.overdue > 0 ? 'text-red-700 font-semibold' : ''}>{row.overdue}</td>
-                    <td className={row.dueSoon > 0 ? 'text-amber-700 font-semibold' : ''}>{row.dueSoon}</td>
-                    <td className="text-emerald-700">{row.onTrack}</td>
+                    <td className={row.overdue > 0 ? 'cp-text-danger font-semibold' : ''}>{row.overdue}</td>
+                    <td className={row.dueSoon > 0 ? 'cp-text-warning font-semibold' : ''}>{row.dueSoon}</td>
+                    <td className="cp-text-success">{row.onTrack}</td>
                     <td className="text-muted-foreground">{row.noDeadline}</td>
                     <td>{row.complianceRate === null ? '—' : `${row.complianceRate}%`}</td>
                   </tr>
