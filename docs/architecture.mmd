@@ -1,0 +1,55 @@
+flowchart TB
+  subgraph USERS["1. Users and role-based access"]
+    Citizen["Citizen"]
+    Inspector["Field Inspector"]
+    Worker["Maintenance Worker"]
+    DeptAdmin["Department Admin"]
+    CityAdmin["City Admin"]
+  end
+
+  subgraph CLIENT["2. Client application — React + TypeScript"]
+    Router["TanStack Router"]
+    UI["Dashboards · Forms · Issues · Maps · Analytics"]
+    Store["CityPulse Store + Domain Model"]
+    SupabaseJS["Typed Supabase JS Client"]
+    Router --> UI
+    UI <--> Store
+    Store <--> SupabaseJS
+  end
+
+  subgraph BACKEND["3. Supabase backend and security boundary"]
+    Auth["Supabase Auth / JWT"]
+    DB[("PostgreSQL Database")]
+    RLS["Row Level Security + Workflow Triggers"]
+    Storage[("Private Object Storage")]
+    Realtime["Realtime"]
+    Functions["Supabase Edge Functions"]
+    Auth --> RLS
+    DB <--> RLS
+    DB --> Realtime
+    Functions <--> DB
+    Functions <--> Storage
+  end
+
+  subgraph EXTERNAL["4. External services"]
+    Gemini["Google Gemini API"]
+    OSM["OpenStreetMap Tile Server"]
+  end
+
+  USERS --> Router
+  SupabaseJS --> Auth
+  SupabaseJS <--> DB
+  SupabaseJS <--> Storage
+  SupabaseJS <--> Realtime
+  SupabaseJS --> Functions
+  Functions --> Gemini
+  UI --> OSM
+
+  classDef user fill:#182c63,stroke:#6278c8,color:#fff
+  classDef app fill:#30265f,stroke:#a08bf5,color:#fff
+  classDef data fill:#075b4d,stroke:#46b99a,color:#fff
+  classDef external fill:#61431a,stroke:#e2b35c,color:#fff
+  class Citizen,Inspector,Worker,DeptAdmin,CityAdmin user
+  class Router,UI,Store,SupabaseJS app
+  class Auth,DB,RLS,Storage,Realtime,Functions data
+  class Gemini,OSM external
