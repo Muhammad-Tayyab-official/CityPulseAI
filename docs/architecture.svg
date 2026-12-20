@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1120" viewBox="0 0 1440 1120" role="img" aria-labelledby="title desc">
+<title id="title">CityPulse AI system architecture</title>
+<desc id="desc">Architecture diagram showing five user roles, React and TypeScript client, Supabase authentication and database security, Edge Functions, private storage, realtime, Gemini AI, and OpenStreetMap tiles.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0b1220"/><stop offset="1" stop-color="#17253a"/></linearGradient>
+  <linearGradient id="head" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1e3a5f"/><stop offset="1" stop-color="#273b68"/></linearGradient>
+  <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#a7b8d0"/></marker>
+  <style>
+    .panel{fill:#111d2d;stroke:#41516a;stroke-width:2}.panelhead{fill:url(#head)}
+    .h{font:700 24px Arial,sans-serif;fill:#f5f8ff}.sub{font:16px Arial,sans-serif;fill:#c5d2e4}
+    .node{stroke-width:2;rx:16}.nt{font:700 19px Arial,sans-serif;fill:#fff;text-anchor:middle}.ns{font:15px Arial,sans-serif;fill:#e2eaf5;text-anchor:middle}
+    .user{fill:#20376f;stroke:#718de2}.app{fill:#3b2b73;stroke:#9c85e8}.data{fill:#075b4d;stroke:#49b99a}.ext{fill:#62451d;stroke:#d5a64f}
+    .line{fill:none;stroke:#a7b8d0;stroke-width:3;marker-end:url(#arrow)}.dash{stroke-dasharray:9 8}
+    .tag{font:14px Arial,sans-serif;fill:#d4deec}
+  </style>
+</defs>
+<rect width="1440" height="1120" fill="url(#bg)"/>
+<text x="64" y="62" class="h" style="font-size:34px">CityPulse AI — System Architecture</text>
+<text x="64" y="94" class="sub">Smart City Infrastructure Prototype · Sahiwal, Punjab, Pakistan</text>
+
+<!-- Users -->
+<rect x="64" y="130" width="1312" height="170" rx="22" class="panel"/>
+<rect x="64" y="130" width="1312" height="48" rx="22" class="panelhead"/>
+<text x="92" y="162" class="h">1 · Users and role-based access</text>
+<g>
+  <rect x="100" y="205" width="220" height="66" class="node user"/><text x="210" y="232" class="nt">Citizen</text><text x="210" y="254" class="ns">Report issues · Track reports</text>
+  <rect x="350" y="205" width="220" height="66" class="node user"/><text x="460" y="232" class="nt">Field Inspector</text><text x="460" y="254" class="ns">Review · Verify evidence</text>
+  <rect x="600" y="205" width="220" height="66" class="node user"/><text x="710" y="232" class="nt">Maintenance Worker</text><text x="710" y="254" class="ns">Perform work · Add evidence</text>
+  <rect x="850" y="205" width="220" height="66" class="node user"/><text x="960" y="232" class="nt">Department Admin</text><text x="960" y="254" class="ns">Manage department queue</text>
+  <rect x="1100" y="205" width="220" height="66" class="node user"/><text x="1210" y="232" class="nt">City Admin</text><text x="1210" y="254" class="ns">Staff · Oversight · Closure</text>
+</g>
+
+<!-- Client -->
+<rect x="64" y="340" width="1312" height="250" rx="22" class="panel"/>
+<rect x="64" y="340" width="1312" height="48" rx="22" class="panelhead"/>
+<text x="92" y="372" class="h">2 · Client application — React 19 + TypeScript</text>
+<rect x="110" y="430" width="260" height="105" class="node app"/><text x="240" y="467" class="nt">TanStack Router</text><text x="240" y="494" class="ns">Routes · Navigation</text>
+<rect x="430" y="430" width="300" height="105" class="node app"/><text x="580" y="467" class="nt">CityPulse UI</text><text x="580" y="494" class="ns">Dashboards · Forms · Maps</text><text x="580" y="516" class="ns">Issues · Analytics · Settings</text>
+<rect x="790" y="430" width="250" height="105" class="node app"/><text x="915" y="467" class="nt">Application Store</text><text x="915" y="494" class="ns">Domain models · UI state</text>
+<rect x="1100" y="430" width="220" height="105" class="node app"/><text x="1210" y="467" class="nt">Supabase JS</text><text x="1210" y="494" class="ns">Authenticated client</text>
+<path d="M370 482 H425 M730 482 H785 M1040 482 H1095" class="line"/>
+
+<!-- Backend -->
+<rect x="64" y="630" width="1312" height="300" rx="22" class="panel"/>
+<rect x="64" y="630" width="1312" height="48" rx="22" class="panelhead"/>
+<text x="92" y="662" class="h">3 · Supabase backend — identity, data, storage and server functions</text>
+<rect x="100" y="725" width="230" height="145" class="node data"/><text x="215" y="766" class="nt">Supabase Auth</text><text x="215" y="794" class="ns">JWT session</text><text x="215" y="818" class="ns">Actual signed-in identity</text>
+<rect x="385" y="725" width="260" height="145" class="node data"/><text x="515" y="766" class="nt">PostgreSQL</text><text x="515" y="794" class="ns">Profiles · Issues · Assignments</text><text x="515" y="818" class="ns">Maintenance · Audit records</text>
+<rect x="700" y="725" width="260" height="145" class="node data"/><text x="830" y="766" class="nt">RLS + Workflow Triggers</text><text x="830" y="794" class="ns">Role / row authorization</text><text x="830" y="818" class="ns">Allowed status transitions</text>
+<rect x="1015" y="710" width="150" height="76" class="node data"/><text x="1090" y="741" class="nt">Storage</text><text x="1090" y="764" class="ns">Private media</text>
+<rect x="1015" y="810" width="150" height="76" class="node data"/><text x="1090" y="841" class="nt">Realtime</text><text x="1090" y="864" class="ns">DB changes</text>
+<rect x="1200" y="725" width="145" height="145" class="node data"/><text x="1272" y="766" class="nt">Edge</text><text x="1272" y="790" class="nt">Functions</text><text x="1272" y="821" class="ns">Admin users</text><text x="1272" y="844" class="ns">AI workflows</text>
+<path d="M330 797 H380 M645 797 H695 M960 755 H1010 M960 835 H1010" class="line"/>
+<path d="M1165 748 H1195" class="line"/>
+<path d="M1210 870 V900 H515 V875" class="line dash"/>
+<text x="700" y="915" class="tag">Database policies remain authoritative — UI role simulation does not replace authentication.</text>
+
+<!-- External -->
+<rect x="64" y="970" width="1312" height="110" rx="22" class="panel"/>
+<rect x="64" y="970" width="1312" height="48" rx="22" class="panelhead"/>
+<text x="92" y="1002" class="h">4 · External services</text>
+<rect x="330" y="1030" width="330" height="42" class="node ext"/><text x="495" y="1057" class="nt" style="font-size:17px">Google Gemini API · Server-side AI</text>
+<rect x="780" y="1030" width="330" height="42" class="node ext"/><text x="945" y="1057" class="nt" style="font-size:17px">OpenStreetMap · Basemap tiles</text>
+<path d="M1272 870 V950 H495 V1025" class="line dash"/>
+<path d="M580 535 V610 H945 V1025" class="line dash"/>
+<text x="690" y="610" class="tag">AI suggestions only · human review required</text>
+</svg>
